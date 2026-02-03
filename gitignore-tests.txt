@@ -1,0 +1,292 @@
+# .gitignore
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+*.manifest
+*.spec
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Virtual environments
+venv/
+ENV/
+env/
+.venv
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+.hypothesis/
+
+# Logs
+*.log
+logs/
+
+# Database
+*.db
+*.sqlite3
+
+# Docker
+*.pid
+*.seed
+*.pid.lock
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Project specific
+backend/__pycache__/
+backend/.pytest_cache/
+backend/htmlcov/
+node_modules/
+
+
+# tests/test_orchestrator.py
+"""
+Test cases for Task Orchestrator
+"""
+
+import pytest
+import asyncio
+from backend.agents.orchestrator import TaskOrchestrator, AgentState
+from backend.agents.planner import PlannerAgent
+from backend.agents.researcher import ResearcherAgent
+from backend.agents.writer import WriterAgent
+from backend.agents.reviewer import ReviewerAgent
+from backend.memory.vector_store import PineconeMemoryStore
+
+
+@pytest.fixture
+async def orchestrator():
+    """Create orchestrator instance for testing"""
+    memory_store = PineconeMemoryStore()
+    await memory_store.initialize()
+    
+    planner = PlannerAgent()
+    researcher = ResearcherAgent(memory_store)
+    writer = WriterAgent()
+    reviewer = ReviewerAgent()
+    
+    orch = TaskOrchestrator(planner, researcher, writer, reviewer, memory_store)
+    yield orch
+    
+    await memory_store.close()
+
+
+@pytest.mark.asyncio
+async def test_task_execution(orchestrator):
+    """Test complete task execution flow"""
+    result = await orchestrator.execute_task(
+        task_description="Write a short article about AI",
+        session_id="test_session_1",
+        context={"length": "short"}
+    )
+    
+    assert result is not None
+    assert "planner_output" in result
+    assert "researcher_output" in result
+    assert "writer_output" in result
+    assert "reviewer_output" in result
+    assert "final_output" in result
+    assert result["metrics"]["quality_score"] > 0
+
+
+@pytest.mark.asyncio
+async def test_hierarchical_decomposition(orchestrator):
+    """Test task decomposition"""
+    result = await orchestrator.execute_task(
+        task_description="Complex multi-step analysis task",
+        session_id="test_session_2",
+        context={}
+    )
+    
+    planner_output = result["planner_output"]
+    assert "subtasks" in planner_output
+    assert len(planner_output["subtasks"]) > 0
+    assert "dependencies" in planner_output
+
+
+@pytest.mark.asyncio
+async def test_memory_retention(orchestrator):
+    """Test vector memory integration"""
+    # First task
+    result1 = await orchestrator.execute_task(
+        task_description="Research AI trends",
+        session_id="memory_test",
+        context={}
+    )
+    
+    # Second task should benefit from memory
+    result2 = await orchestrator.execute_task(
+        task_description="Continue AI analysis",
+        session_id="memory_test",
+        context={}
+    )
+    
+    assert result2["researcher_output"]["memory_enhanced"] == True
+
+
+# tests/test_agents.py
+"""
+Test individual agents
+"""
+
+import pytest
+from backend.agents.planner import PlannerAgent
+from backend.agents.writer import WriterAgent
+from backend.agents.reviewer import ReviewerAgent
+
+
+@pytest.mark.asyncio
+async def test_planner_agent():
+    """Test planner task decomposition"""
+    planner = PlannerAgent()
+    plan = await planner.create_plan(
+        task_description="Write blog post",
+        context={}
+    )
+    
+    assert "subtasks" in plan
+    assert "dependencies" in plan
+    assert "resource_allocation" in plan
+
+
+@pytest.mark.asyncio
+async def test_writer_agent():
+    """Test content generation"""
+    writer = WriterAgent()
+    
+    mock_plan = {"subtasks": [{"name": "test"}]}
+    mock_research = {"key_findings": ["Finding 1"]}
+    
+    content = await writer.generate_content(
+        plan=mock_plan,
+        research=mock_research
+    )
+    
+    assert "content" in content
+    assert "word_count" in content
+
+
+@pytest.mark.asyncio
+async def test_reviewer_agent():
+    """Test quality review"""
+    reviewer = ReviewerAgent()
+    
+    mock_content = {"content": "Test content for review"}
+    mock_requirements = {"quality_threshold": 85}
+    
+    review = await reviewer.review_content(
+        content=mock_content,
+        requirements=mock_requirements
+    )
+    
+    assert "quality_score" in review
+    assert "approved" in review
+    assert isinstance(review["approved"], bool)
+
+
+# GitHub Actions CI/CD
+# .github/workflows/ci.yml
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - uses: actions/checkout@v3
+    
+    - name: Set up Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.11'
+    
+    - name: Install dependencies
+      run: |
+        cd backend
+        pip install -r requirements.txt
+    
+    - name: Run tests
+      env:
+        OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        PINECONE_API_KEY: ${{ secrets.PINECONE_API_KEY }}
+      run: |
+        cd backend
+        pytest tests/ -v --cov=. --cov-report=xml
+    
+    - name: Upload coverage
+      uses: codecov/codecov-action@v3
+      with:
+        file: ./backend/coverage.xml
+
+  docker:
+    runs-on: ubuntu-latest
+    needs: test
+    
+    steps:
+    - uses: actions/checkout@v3
+    
+    - name: Build Docker image
+      run: |
+        docker build -t agentic-ai-backend:${{ github.sha }} ./backend
+    
+    - name: Run container test
+      run: |
+        docker run -d -p 8000:8000 agentic-ai-backend:${{ github.sha }}
+        sleep 10
+        curl http://localhost:8000/ || exit 1
+
+  deploy:
+    runs-on: ubuntu-latest
+    needs: [test, docker]
+    if: github.ref == 'refs/heads/main'
+    
+    steps:
+    - name: Deploy to production
+      run: |
+        echo "Deploying to production..."
+        # Add your deployment commands here

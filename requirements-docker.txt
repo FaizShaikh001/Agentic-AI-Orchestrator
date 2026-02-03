@@ -1,0 +1,155 @@
+# requirements.txt
+# Agentic AI Task Orchestration System - Python Dependencies
+
+# FastAPI & Web Framework
+fastapi==0.109.0
+uvicorn[standard]==0.27.0
+python-multipart==0.0.6
+pydantic==2.5.3
+pydantic-settings==2.1.0
+
+# LangChain & Agents
+langchain==0.1.4
+langchain-openai==0.0.5
+langchain-community==0.0.16
+langchain-core==0.1.17
+langgraph==0.0.20
+
+# AutoGen
+pyautogen==0.2.10
+
+# Vector Database
+pinecone-client==3.0.2
+langchain-pinecone==0.0.2
+
+# Embeddings
+openai==1.10.0
+tiktoken==0.5.2
+
+# Async & Utilities
+asyncio==3.4.3
+aiohttp==3.9.1
+python-dotenv==1.0.0
+
+# Data Processing
+numpy==1.26.3
+pandas==2.1.4
+
+# Testing
+pytest==7.4.4
+pytest-asyncio==0.23.3
+httpx==0.26.0
+
+# Monitoring & Logging
+python-json-logger==2.0.7
+
+# CORS
+python-multipart==0.0.6
+
+
+# .env.example
+# OpenAI Configuration
+OPENAI_API_KEY=your_openai_api_key_here
+LLM_MODEL=gpt-4
+EMBEDDING_MODEL=text-embedding-3-small
+
+# Pinecone Configuration
+PINECONE_API_KEY=your_pinecone_api_key_here
+PINECONE_INDEX=agentic-ai-memory
+PINECONE_ENVIRONMENT=us-east-1
+
+# API Configuration
+CORS_ORIGINS=["http://localhost:3000","http://localhost:5173"]
+MAX_RETRIES=3
+TIMEOUT_SECONDS=300
+
+# Logging
+LOG_LEVEL=INFO
+
+
+# docker-compose.yml
+version: '3.8'
+
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - PINECONE_API_KEY=${PINECONE_API_KEY}
+    volumes:
+      - ./backend:/app
+    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+    networks:
+      - agentic-network
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    networks:
+      - agentic-network
+
+networks:
+  agentic-network:
+    driver: bridge
+
+
+# backend/Dockerfile
+FROM python:3.11-slim
+
+WORKDIR /app
+
+# Install system dependencies
+RUN apt-get update && apt-get install -y \
+    build-essential \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy requirements
+COPY requirements.txt .
+
+# Install Python dependencies
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Copy application code
+COPY . .
+
+# Expose port
+EXPOSE 8000
+
+# Health check
+HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
+    CMD curl -f http://localhost:8000/ || exit 1
+
+# Run application
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+
+
+# .dockerignore
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+.Python
+env/
+venv/
+.env
+.git
+.gitignore
+*.md
+.vscode
+.idea
+*.log
+.pytest_cache
+htmlcov/
